@@ -105,7 +105,8 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
                 val n = f.messageCount
                 if (n > 0) for (m in f.getMessages(maxOf(1, n - 9), n).reversed()) {
                     if ((m.receivedDate?.time ?: 0L) < t0 - 30000) continue
-                    Regex("\\b\\d{4,8}\\b").find(text(m).replace(Regex("<[^>]*>"), " "))?.let { return it.value }
+                    Regex("verification code\\W+([A-Za-z0-9]{4,10})\\b", RegexOption.IGNORE_CASE)
+                        .find(text(m).replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " "))?.let { return it.groupValues[1] }
                 }
             } finally { store.close() }
         }
