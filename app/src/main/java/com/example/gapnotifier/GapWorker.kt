@@ -20,6 +20,7 @@ import javax.mail.Part
 import javax.mail.Session
 
 class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
+    private var slug = ""
     class Resp(val body: String, val cookies: List<String>)
     class Ev(val s: LocalTime, val e: LocalTime, val label: String)
 
@@ -41,6 +42,7 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
             else -> return if (manual) "Day off today, nothing to check." else null
         }
         fun g(k: String) = sp.getString(k, "") ?: ""
+        slug = g("slug")
         val url = "https://a.telehippo.com/api/r/login"
         val t0 = System.currentTimeMillis()
         val l1 = JSONObject().put("retailerSlug", g("slug")).put("username", g("user"))
@@ -49,7 +51,7 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         val code = waitForCode(g("gmail"), g("gpw"), t0)
         val l2 = JSONObject(l1.toString()).put("code", code).put("isResent", false)
         val r2 = http(url, l2.toString(), null)
-        val cookie = r2.cookies.firstOrNull { it.startsWith("retailer_id_token") }?.substringBefore(";")
+        val cookie = r2.cookies.firstOrNull { it.startsWith("retailer_id_token") }?.substringBefore(";")?.plus("; i18next=en")
             ?: error("Login did not return a session. Code used: $code. Response: " + r2.body.take(300))
 
         val df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -85,11 +87,14 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20000; c.readTimeout = 30000
         c.setRequestProperty("Content-Type", "application/json")
         c.setRequestProperty("Origin", "https://a.telehippo.com")
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("Accept-Language", "en-CA,en;q=0.9")
+        c.setRequestProperty("Referer", "https://a.telehippo.com/l/$slug/r/scheduler")
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile")
         if (cookie != null) c.setRequestProperty("Cookie", cookie)
         c.outputStream.use { it.write(body.toByteArray()) }
         val code = c.responseCode
-        if (code >= 400) error("HTTP $code from $url")
+        if (code >= 400) error("HTTP $code from $url: " + (c.errorStream?.bufferedReader()?.readText() ?: "").take(300))
         val text = c.inputStream.bufferedReader().readText()
         val ck = c.headerFields.entries.filter { it.key?.equals("set-cookie", true) == true }.flatMap { it.value }
         return Resp(text, ck)
