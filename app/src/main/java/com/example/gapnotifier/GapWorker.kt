@@ -48,8 +48,9 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         http(url, l1.toString(), null)
         val code = waitForCode(g("gmail"), g("gpw"), t0)
         val l2 = JSONObject(l1.toString()).put("code", code).put("isResent", false)
-        val cookie = http(url, l2.toString(), null).cookies.firstOrNull { it.startsWith("retailer_id_token") }
-            ?.substringBefore(";") ?: error("Login did not return a session")
+        val r2 = http(url, l2.toString(), null)
+        val cookie = r2.cookies.firstOrNull { it.startsWith("retailer_id_token") }?.substringBefore(";")
+            ?: error("Login did not return a session. Code used: $code. Response: " + r2.body.take(300))
 
         val df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         val s = today.atTime(7, 0, 0).format(df)
