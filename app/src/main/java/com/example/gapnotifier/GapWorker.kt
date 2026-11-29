@@ -54,11 +54,12 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         val cookie = r2.cookies.firstOrNull { it.startsWith("retailer_id_token") }?.substringBefore(";")?.plus("; i18next=en")
             ?: error("Login did not return a session. Code used: $code. Response: " + r2.body.take(300))
 
+        val rid = cookie.substringBefore("=").substringAfterLast("_")
         val df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         val s = today.atTime(7, 0, 0).format(df)
         val e = today.plusDays(1).atTime(6, 59, 59).format(df)
         val q = """{ searchEvents (data:{startDate:"$s",endDate:"$e"}) { success,error, data { events { id,startTime,endTime, client { fullName }, appointmentType { name } } } }}"""
-        val r = http("https://a.telehippo.com/api/r/graphql", JSONObject().put("query", q).toString(), cookie)
+        val r = http("https://a.telehippo.com/api/r/graphql", JSONObject().put("query", q).toString(), cookie, rid)
         val se = JSONObject(r.body).getJSONObject("data").getJSONObject("searchEvents")
         if (!se.optBoolean("success")) error("Schedule request failed: " + se.optString("error"))
         val arr = se.getJSONObject("data").getJSONArray("events")
@@ -82,7 +83,7 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         return "Booked:\n$booked\n\nOpen (20+ min):\n" + (if (gaps.isEmpty()) "None" else gaps.joinToString("\n"))
     }
 
-    private fun http(url: String, body: String, cookie: String?): Resp {
+    private fun http(url: String, body: String, cookie: String?, rid: String? = null): Resp {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20000; c.readTimeout = 30000
         c.setRequestProperty("Content-Type", "application/json")
@@ -92,6 +93,7 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
         c.setRequestProperty("Referer", "https://a.telehippo.com/l/$slug/r/scheduler")
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile")
         if (cookie != null) c.setRequestProperty("Cookie", cookie)
+        if (rid != null) c.setRequestProperty("X-Ellie-Retailer", rid)
         c.outputStream.use { it.write(body.toByteArray()) }
         val code = c.responseCode
         if (code >= 400) error("HTTP $code from $url: " + (c.errorStream?.bufferedReader()?.readText() ?: "").take(300))
