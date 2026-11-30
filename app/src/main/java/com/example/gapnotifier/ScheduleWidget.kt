@@ -39,7 +39,7 @@ class ScheduleWidget : AppWidgetProvider() {
             refreshAll(ctx)
         }
 
-        private fun refreshAll(ctx: Context) {
+        fun refreshAll(ctx: Context) {
             val mgr = AppWidgetManager.getInstance(ctx)
             val ids = mgr.getAppWidgetIds(ComponentName(ctx, ScheduleWidget::class.java))
             ids.forEach { mgr.updateAppWidget(it, views(ctx)) }
@@ -59,6 +59,7 @@ class ScheduleWidget : AppWidgetProvider() {
                 else if (at == 0L) "" else "Updated " + Instant.ofEpochMilli(at).atZone(Api.ZONE).format(DateTimeFormatter.ofPattern("EEE h:mm a", Locale.ENGLISH))
             val v = RemoteViews(ctx.packageName, R.layout.widget)
             v.setTextViewText(R.id.w_title, title)
+            v.setInt(R.id.w_bg, "setImageAlpha", sp.getInt("w_alpha", 60) * 255 / 100)
             v.setTextViewText(R.id.w_foot, foot)
             v.setRemoteAdapter(R.id.w_list, Intent(ctx, WidgetService::class.java))
             val open = Intent(ctx, MainActivity::class.java)

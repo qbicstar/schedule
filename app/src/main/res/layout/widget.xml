@@ -1,44 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="12dp"
-    android:background="@drawable/widget_bg">
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/w_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg"/>
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-        <TextView
-            android:id="@+id/w_title"
-            android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="24dp">
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <TextView
+                android:id="@+id/w_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#139C94"
+                android:textSize="30sp"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"/>
+            <TextView
+                android:id="@+id/w_refresh"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:padding="12dp"
+                android:text="⟳"
+                android:textColor="#139C94"
+                android:textSize="44sp"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"/>
+        </LinearLayout>
+        <ListView
+            android:id="@+id/w_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:textColor="#139C94"
-            android:textSize="15sp"
-            android:textStyle="bold"/>
+            android:layout_marginTop="8dp"
+            android:dividerHeight="0dp"/>
         <TextView
-            android:id="@+id/w_refresh"
-            android:layout_width="wrap_content"
+            android:id="@+id/w_foot"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="6dp"
-            android:text="⟳"
-            android:textColor="#139C94"
-            android:textSize="22sp"/>
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:shadowColor="#99000000"
+            android:shadowRadius="3"/>
     </LinearLayout>
-    <ListView
-        android:id="@+id/w_list"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="4dp"
-        android:dividerHeight="0dp"/>
-    <TextView
-        android:id="@+id/w_foot"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="#7A8996"
-        android:textSize="10sp"/>
-</LinearLayout>
+</FrameLayout>

@@ -162,6 +162,21 @@ class MainActivity : Activity() {
             }
             EditText(this).apply { hint = h; setText(sp.getString(k, "")); if (k.endsWith("pw")) inputType = 129 }.also { card!!.addView(it) }
         }
+        val pct = sp.getInt("w_alpha", 60)
+        val wCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.WHITE, 12); setPadding(dp(14), dp(10), dp(14), dp(10)) }
+        val lbl = txt("Widget background: $pct% (0 = clear, 100 = black)", 14f, TEAL, true)
+        wCard.addView(lbl)
+        wCard.addView(SeekBar(this).apply {
+            max = 100; progress = pct
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) { lbl.text = "Widget background: $v% (0 = clear, 100 = black)" }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    sp.edit().putInt("w_alpha", sb?.progress ?: 60).apply(); ScheduleWidget.refreshAll(this@MainActivity)
+                }
+            })
+        })
+        box.addView(wCard, mp(14))
         fun save() {
             val e = sp.edit()
             rows.forEachIndexed { i, (k, _) -> var v = fields[i].text.toString().trim(); if (k.endsWith("gpw")) v = v.replace(" ", ""); e.putString(k, v) }

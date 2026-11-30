@@ -3,7 +3,9 @@
     android:id="@+id/w_item"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingTop="2dp"
-    android:paddingBottom="2dp"
-    android:textColor="#1F2D3D"
-    android:textSize="12sp"/>
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp"
+    android:textColor="#FFFFFF"
+    android:textSize="24sp"
+    android:shadowColor="#99000000"
+    android:shadowRadius="3"/>
