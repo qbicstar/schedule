@@ -22,6 +22,7 @@ class Resp(val body: String, val cookies: List<String>)
 object Api {
     private const val LOGIN = "https://a.telehippo.com/api/r/login"
     val ZONE: ZoneId = ZoneId.of("America/Vancouver")
+    private val IGNORE = Regex("db\\s*not\\s*done", RegexOption.IGNORE_CASE)
     val TF: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
     fun hours(d: LocalDate): Pair<LocalTime, LocalTime>? = when (d.dayOfWeek) {
@@ -94,6 +95,7 @@ object Api {
             val ty = at?.optString("name")?.takeIf { it != "null" } ?: ""
             val col = try { Color.parseColor(at?.optString("color") ?: "") } catch (x: Exception) { 0 }
             val n = o.optJSONObject("client")?.optString("fullName")?.takeIf { it.isNotBlank() && it != "null" } ?: ty.ifBlank { "Booked" }
+            if (IGNORE.containsMatchIn("$n $ty")) return@mapNotNull null
             Ev(st.toLocalTime(), en.toLocalTime(), n, if (n == ty) "" else ty, col)
         }.sortedBy { it.s }
     }
