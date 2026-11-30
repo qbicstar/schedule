@@ -2,6 +2,7 @@ package com.example.gapnotifier
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,7 +15,7 @@ import javax.mail.Multipart
 import javax.mail.Part
 import javax.mail.Session
 
-class Ev(val s: LocalTime, val e: LocalTime, val label: String)
+class Ev(val s: LocalTime, val e: LocalTime, val label: String, val type: String, val color: Int)
 class Acct(val tag: String, val slug: String, val user: String, val pw: String, val gmail: String, val gpw: String)
 class Resp(val body: String, val cookies: List<String>)
 
@@ -78,7 +79,7 @@ object Api {
         val df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         val s = d.atTime(7, 0, 0).format(df)
         val e = d.plusDays(1).atTime(6, 59, 59).format(df)
-        val q = """{ searchEvents (data:{startDate:"$s",endDate:"$e"}) { success,error, data { events { id,startTime,endTime, client { fullName }, appointmentType { name } } } }}"""
+        val q = """{ searchEvents (data:{startDate:"$s",endDate:"$e"}) { success,error, data { events { id,startTime,endTime, client { fullName }, appointmentType { name, color } } } }}"""
         val rid = cookie.substringBefore("=").substringAfterLast("_")
         val r = http("https://a.telehippo.com/api/r/graphql", JSONObject().put("query", q).toString(), cookie, rid, a.slug)
         val se = JSONObject(r.body).getJSONObject("data").getJSONObject("searchEvents")
@@ -89,9 +90,11 @@ object Api {
         return (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
             val st = parse(o.getString("startTime")); val en = parse(o.getString("endTime"))
             if (st.toLocalDate() != d) return@mapNotNull null
-            val n = o.optJSONObject("client")?.optString("fullName")?.takeIf { it.isNotBlank() && it != "null" }
-                ?: o.optJSONObject("appointmentType")?.optString("name") ?: "Booked"
-            Ev(st.toLocalTime(), en.toLocalTime(), n)
+            val at = o.optJSONObject("appointmentType")
+            val ty = at?.optString("name")?.takeIf { it != "null" } ?: ""
+            val col = try { Color.parseColor(at?.optString("color") ?: "") } catch (x: Exception) { 0 }
+            val n = o.optJSONObject("client")?.optString("fullName")?.takeIf { it.isNotBlank() && it != "null" } ?: ty.ifBlank { "Booked" }
+            Ev(st.toLocalTime(), en.toLocalTime(), n, if (n == ty) "" else ty, col)
         }.sortedBy { it.s }
     }
 
