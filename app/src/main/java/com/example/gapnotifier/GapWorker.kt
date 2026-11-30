@@ -12,10 +12,15 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
     override fun doWork(): Result {
         val manual = inputData.getBoolean("manual", false)
         if (!manual) schedule(ctx)
+        val today = LocalDate.now(Api.ZONE)
         try {
             val msg = check(manual)
             if (msg != null) show("Today's schedule", msg)
-        } catch (e: Exception) { show("Gap check failed", e.toString()) }
+            ScheduleWidget.save(ctx, msg ?: "Day off today", today)
+        } catch (e: Exception) {
+            show("Gap check failed", e.toString())
+            ScheduleWidget.save(ctx, "Couldn't update: " + e.toString().take(120), today)
+        }
         return Result.success()
     }
 
