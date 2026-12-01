@@ -27,7 +27,7 @@ class GapWorker(private val ctx: Context, p: WorkerParameters) : Worker(ctx, p) 
 
     private fun check(manual: Boolean): String? {
         val today = LocalDate.now(Api.ZONE)
-        val (ws, we) = Api.hours(today) ?: return if (manual) "Day off today, nothing to check." else null
+        val (ws, we) = Api.hours(ctx, today) ?: return if (manual) "Day off today, nothing to check." else null
         val evs = Api.events(ctx, today)
         val gaps = Api.gaps(evs, ws, we).map { "${it.first.format(Api.TF)} - ${it.second.format(Api.TF)} (${Duration.between(it.first, it.second).toMinutes()} min)" }
         val booked = if (evs.isEmpty()) "Nothing booked" else evs.joinToString("\n") { "${it.s.format(Api.TF)} - ${it.e.format(Api.TF)}  ${it.label}" }

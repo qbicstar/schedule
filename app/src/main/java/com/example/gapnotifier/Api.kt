@@ -25,19 +25,25 @@ object Api {
     private val IGNORE = Regex("db\\s*not\\s*done", RegexOption.IGNORE_CASE)
     val TF: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
-    fun hours(d: LocalDate): Pair<LocalTime, LocalTime>? = when (d.dayOfWeek) {
-        DayOfWeek.TUESDAY -> LocalTime.of(12, 40) to LocalTime.of(17, 10)
-        DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY -> LocalTime.of(10, 30) to LocalTime.of(17, 40)
-        DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> LocalTime.of(11, 0) to LocalTime.of(18, 10)
-        else -> null
+    private val DEF = mapOf(
+        DayOfWeek.TUESDAY to "12:40-17:10", DayOfWeek.WEDNESDAY to "10:30-17:40", DayOfWeek.FRIDAY to "10:30-17:40",
+        DayOfWeek.SATURDAY to "11:00-18:10", DayOfWeek.SUNDAY to "11:00-18:10")
+
+    fun hoursFor(sp: SharedPreferences, dow: DayOfWeek): Pair<LocalTime, LocalTime>? {
+        val k = "h_" + dow.name
+        val v = (if (sp.contains(k)) sp.getString(k, "off") else DEF[dow]) ?: return null
+        if (v == "off") return null
+        val (a, b) = v.split("-")
+        return LocalTime.parse(a) to LocalTime.parse(b)
     }
+
+    fun hours(ctx: Context, d: LocalDate): Pair<LocalTime, LocalTime>? = hoursFor(ctx.getSharedPreferences("c", 0), d.dayOfWeek)
 
     fun acct(sp: SharedPreferences, d: LocalDate): Acct {
         val t = d.dayOfWeek == DayOfWeek.TUESDAY
         fun g(k: String) = sp.getString(k, "") ?: ""
         val p = if (t) "t_" else ""
-        return Acct(if (t) "tue" else "main", g(p + "slug"), g(p + "user"), g(p + "pw"),
-            g(p + "gmail").ifBlank { g("gmail") }, g(p + "gpw").ifBlank { g("gpw") })
+        return Acct(if (t) "tue" else "main", g(p + "slug"), g("user"), g("pw"), g("gmail"), g("gpw"))
     }
 
     fun gaps(evs: List<Ev>, ws: LocalTime, we: LocalTime): List<Pair<LocalTime, LocalTime>> {

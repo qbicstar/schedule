@@ -2,6 +2,7 @@ package com.example.gapnotifier
 
 import android.app.Activity
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Canvas
@@ -19,10 +20,12 @@ import android.widget.*
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 private val TEAL = 0xFF139C94.toInt()
@@ -149,8 +152,7 @@ class MainActivity : Activity() {
     private fun showSettings(back: () -> Unit) {
         val rows = listOf("slug" to "Clinic ID (retailerSlug)", "user" to "TeleHippo username", "pw" to "TeleHippo password",
             "gmail" to "Gmail address (for the email code)", "gpw" to "Gmail app password",
-            "t_slug" to "Clinic ID (retailerSlug)", "t_user" to "TeleHippo username", "t_pw" to "TeleHippo password",
-            "t_gmail" to "Gmail address (blank = same as main)", "t_gpw" to "Gmail app password (blank = same as main)")
+            "t_slug" to "Tuesday clinic ID (retailerSlug)")
         val box = col(LIGHT)
         box.addView(txt("Settings", 26f, INK, true))
         var card: LinearLayout? = null
@@ -158,10 +160,34 @@ class MainActivity : Activity() {
             if (k == "slug" || k == "t_slug") {
                 card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.WHITE, 12); setPadding(dp(14), dp(10), dp(14), dp(10)) }
                 box.addView(card, mp(14))
-                card!!.addView(txt(if (k == "slug") "Main account (Wed, Fri, Sat, Sun)" else "Tuesday account (other location)", 16f, TEAL, true))
+                card!!.addView(txt(if (k == "slug") "Account and main location" else "Tuesday location (same login as above)", 16f, TEAL, true))
             }
             EditText(this).apply { hint = h; setText(sp.getString(k, "")); if (k.endsWith("pw")) inputType = 129 }.also { card!!.addView(it) }
         }
+        val days = DayOfWeek.values()
+        val on = BooleanArray(7)
+        val sT = Array<LocalTime>(7) { LocalTime.of(9, 0) }
+        val eT = Array<LocalTime>(7) { LocalTime.of(17, 0) }
+        days.forEachIndexed { i, dw -> Api.hoursFor(sp, dw)?.let { on[i] = true; sT[i] = it.first; eT[i] = it.second } }
+        val hCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.WHITE, 12); setPadding(dp(14), dp(10), dp(14), dp(10)) }
+        hCard.addView(txt("Work hours (used for open gaps and for which days get the 9am notification)", 14f, TEAL, true))
+        days.forEachIndexed { i, dw ->
+            val sBtn = pill("", 0xFFDDEFEE.toInt(), TEAL_DARK) {}
+            val eBtn = pill("", 0xFFDDEFEE.toInt(), TEAL_DARK) {}
+            fun draw() { sBtn.text = sT[i].format(Api.TF); eBtn.text = eT[i].format(Api.TF); sBtn.isEnabled = on[i]; eBtn.isEnabled = on[i] }
+            for (bt in listOf(sBtn, eBtn)) { bt.textSize = 13f; bt.setPadding(dp(8), dp(8), dp(8), dp(8)) }
+            sBtn.setOnClickListener { TimePickerDialog(this, { _, h, m -> sT[i] = LocalTime.of(h, m); draw() }, sT[i].hour, sT[i].minute, false).show() }
+            eBtn.setOnClickListener { TimePickerDialog(this, { _, h, m -> eT[i] = LocalTime.of(h, m); draw() }, eT[i].hour, eT[i].minute, false).show() }
+            val off = CheckBox(this).apply { text = "Off"; isChecked = !on[i]; setOnCheckedChangeListener { _, c -> on[i] = !c; draw() } }
+            draw()
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0)
+                addView(txt(dw.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), 14f, INK, true), LinearLayout.LayoutParams(dp(42), -2))
+                addView(sBtn); addView(txt(" - ", 14f, INK, false)); addView(eBtn); addView(off)
+            }
+            hCard.addView(row)
+        }
+        box.addView(hCard, mp(14))
         val pct = sp.getInt("w_alpha", 60)
         val wCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.WHITE, 12); setPadding(dp(14), dp(10), dp(14), dp(10)) }
         val lbl = txt("Widget background: $pct% (0 = clear, 100 = black)", 14f, TEAL, true)
@@ -180,6 +206,9 @@ class MainActivity : Activity() {
         fun save() {
             val e = sp.edit()
             rows.forEachIndexed { i, (k, _) -> var v = fields[i].text.toString().trim(); if (k.endsWith("gpw")) v = v.replace(" ", ""); e.putString(k, v) }
+            days.forEachIndexed { i, dw ->
+                e.putString("h_" + dw.name, if (on[i]) String.format(Locale.ENGLISH, "%02d:%02d-%02d:%02d", sT[i].hour, sT[i].minute, eT[i].hour, eT[i].minute) else "off")
+            }
             e.remove("ck_main").remove("ck_tue").apply()
         }
         box.addView(pill("Save and schedule 9am daily", TEAL, Color.WHITE) { save(); GapWorker.schedule(this); Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show() }, mp(16))
@@ -206,7 +235,7 @@ class MainActivity : Activity() {
             Thread {
                 try {
                     val evs = Api.events(this, d)
-                    val h = Api.hours(d)
+                    val h = Api.hours(this, d)
                     ui.post { if (my == gen) { dayView.set(evs, h?.first, h?.second, d == LocalDate.now(Api.ZONE)); status.text = if (evs.isEmpty()) "Nothing booked" else "" } }
                 } catch (e: Exception) { ui.post { if (my == gen) { dayView.set(listOf(), null, null, false); status.text = "Failed: $e" } } }
             }.start()
