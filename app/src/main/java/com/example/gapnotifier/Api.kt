@@ -125,22 +125,41 @@ object Api {
         return Resp(text, ck)
     }
 
+    private fun connectMail(user: String, pw: String): javax.mail.Store {
+        fun open(host: String): javax.mail.Store {
+            val props = Properties()
+            props.put("mail.imaps.connectiontimeout", "15000")
+            props.put("mail.imaps.timeout", "20000")
+            val store = Session.getInstance(props).getStore("imaps")
+            store.connect(host, user, pw)
+            return store
+        }
+        try { return open("imap.gmail.com") } catch (e: javax.mail.AuthenticationFailedException) { throw e } catch (e: Exception) {
+            // Some networks have no working IPv6 route, so retry with Gmail's IPv4 address
+            val v4 = try { java.net.InetAddress.getAllByName("imap.gmail.com").firstOrNull { it is java.net.Inet4Address }?.hostAddress } catch (x: Exception) { null }
+                ?: throw e
+            return open(v4)
+        }
+    }
+
     private fun waitForCode(user: String, pw: String, t0: Long): String {
+        var last: Exception? = null
         repeat(20) {
             Thread.sleep(4000)
-            val store = Session.getInstance(Properties()).getStore("imaps")
-            store.connect("imap.gmail.com", user, pw)
             try {
-                val f = store.getFolder("INBOX"); f.open(Folder.READ_ONLY)
-                val n = f.messageCount
-                if (n > 0) for (m in f.getMessages(maxOf(1, n - 9), n).reversed()) {
-                    if ((m.receivedDate?.time ?: 0L) < t0 - 30000) continue
-                    Regex("verification code\\W+([A-Za-z0-9]{4,10})\\b", RegexOption.IGNORE_CASE)
-                        .find(text(m).replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " "))?.let { return it.groupValues[1] }
-                }
-            } finally { store.close() }
+                val store = connectMail(user, pw)
+                try {
+                    val f = store.getFolder("INBOX"); f.open(Folder.READ_ONLY)
+                    val n = f.messageCount
+                    if (n > 0) for (m in f.getMessages(maxOf(1, n - 9), n).reversed()) {
+                        if ((m.receivedDate?.time ?: 0L) < t0 - 30000) continue
+                        Regex("verification code\\W+([A-Za-z0-9]{4,10})\\b", RegexOption.IGNORE_CASE)
+                            .find(text(m).replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " "))?.let { return it.groupValues[1] }
+                    }
+                } finally { store.close() }
+            } catch (e: javax.mail.AuthenticationFailedException) { throw e } catch (e: Exception) { last = e }
         }
-        error("No emailed code arrived")
+        error("No emailed code arrived" + (last?.let { ". Last error: $it" } ?: ""))
     }
 
     private fun text(p: Part): String = when {
