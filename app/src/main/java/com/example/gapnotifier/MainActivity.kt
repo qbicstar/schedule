@@ -676,23 +676,29 @@ class MainActivity : Activity() {
     private fun applySoapTemplateToWebView(wv: WebView, tpl: SoapTemplate, append: Boolean) {
         wv.evaluateJavascript(SoapTemplates.buildFillScript(tpl, append)) { raw ->
             var filledNames = listOf<String>()
+            var totalEditors = -1
+            var errMsg = ""
             try {
                 if (!raw.isNullOrBlank() && raw != "null") {
                     val decoded = org.json.JSONTokener(raw).nextValue()
                     val jsonStr = decoded as? String ?: raw
                     val obj = org.json.JSONObject(jsonStr)
+                    totalEditors = obj.optInt("totalEditors", -1)
+                    errMsg = obj.optString("error", "")
                     val arr = obj.optJSONArray("filled")
                     if (arr != null) {
                         filledNames = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                errMsg = e.message ?: "parse error"
             }
             if (filledNames.isNotEmpty()) {
                 Toast.makeText(this, "Filled ${filledNames.size} fields: ${filledNames.joinToString(", ")}", Toast.LENGTH_SHORT).show()
             } else {
                 SoapTemplates.copyToClipboard(this, tpl)
-                Toast.makeText(this, "No SOAP fields found on page — copied to clipboard", Toast.LENGTH_LONG).show()
+                val info = if (errMsg.isNotBlank()) " ($errMsg)" else if (totalEditors >= 0) " (editors: $totalEditors)" else ""
+                Toast.makeText(this, "No SOAP fields found$info — copied to clipboard", Toast.LENGTH_LONG).show()
             }
         }
     }
