@@ -15,12 +15,14 @@ import javax.mail.Multipart
 import javax.mail.Part
 import javax.mail.Session
 
-class Ev(val s: LocalTime, val e: LocalTime, val label: String, val type: String, val color: Int)
+class Ev(val id: String, val s: LocalTime, val e: LocalTime, val label: String, val type: String, val color: Int)
 class Acct(val tag: String, val slug: String, val user: String, val pw: String, val gmail: String, val gpw: String)
 class Resp(val body: String, val cookies: List<String>)
 
 object Api {
     private const val LOGIN = "https://a.telehippo.com/api/r/login"
+    fun schedulerUrl(slug: String, d: LocalDate? = null): String =
+        "https://a.telehippo.com/l/$slug/r/scheduler" + (if (d != null) "?date=$d" else "")
     val ZONE: ZoneId = ZoneId.of("America/Vancouver")
     private val IGNORE = Regex("db\\s*not\\s*done", RegexOption.IGNORE_CASE)
     val TF: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
@@ -69,10 +71,47 @@ object Api {
         val code = waitForCode(a.gmail, a.gpw, t0)
         val l2 = JSONObject(l1.toString()).put("code", code).put("isResent", false)
         val r2 = http(LOGIN, l2.toString(), null, null, a.slug)
-        val c = r2.cookies.firstOrNull { it.startsWith("retailer_id_token") }?.substringBefore(";")?.plus("; i18next=en")
-            ?: error("Login did not return a session. Code used: $code. Response: " + r2.body.take(300))
-        sp.edit().putString("ck_" + a.tag, c).putLong("at_" + a.tag, System.currentTimeMillis()).apply()
+        val rawCookies = r2.cookies.map { it.substringBefore(";").trim() }.filter { it.isNotEmpty() }.distinct()
+        if (rawCookies.none { it.startsWith("retailer_id_token") })
+            error("Login did not return a session. Code used: $code. Response: " + r2.body.take(300))
+        val c = (rawCookies + "i18next=en").distinct().joinToString("; ")
+        val ud = try { JSONObject(r2.body).optJSONObject("data")?.toString() } catch (_: Exception) { null }
+        val ed = sp.edit().putString("ck_" + a.tag, c).putLong("at_" + a.tag, System.currentTimeMillis())
+        if (ud != null) ed.putString("ud_" + a.tag, ud)
+        ed.apply()
         return c
+    }
+
+    private fun extractRid(cookie: String): String =
+        cookie.split(";").map { it.trim() }
+            .firstOrNull { it.startsWith("retailer_id_token_") }
+            ?.substringBefore("=")?.substringAfterLast("_")
+            ?: cookie.substringBefore("=").substringAfterLast("_")
+
+    fun webSession(ctx: Context, a: Acct): Pair<String, String> {
+        val sp = ctx.getSharedPreferences("c", 0)
+        var c = session(ctx, a)
+        var ud = sp.getString("ud_" + a.tag, null)
+        if (ud.isNullOrBlank()) {
+            try {
+                val r = http("https://a.telehippo.com/api/r/loginToRetailer",
+                    JSONObject().put("retailerSlug", a.slug).toString(), c, extractRid(c), a.slug)
+                val newUd = JSONObject(r.body).optJSONObject("data")?.toString()
+                if (!newUd.isNullOrBlank()) {
+                    val newCks = r.cookies.map { it.substringBefore(";").trim() }.filter { it.isNotEmpty() }.distinct()
+                    if (newCks.any { it.startsWith("retailer_id_token") }) {
+                        c = (newCks + "i18next=en").distinct().joinToString("; ")
+                    }
+                    ud = newUd
+                    sp.edit().putString("ck_" + a.tag, c).putString("ud_" + a.tag, ud).putLong("at_" + a.tag, System.currentTimeMillis()).apply()
+                }
+            } catch (_: Exception) {}
+        }
+        if (ud.isNullOrBlank()) {
+            c = session(ctx, a, true)
+            ud = sp.getString("ud_" + a.tag, null) ?: ""
+        }
+        return c to ud
     }
 
     fun events(ctx: Context, d: LocalDate): List<Ev> {
@@ -87,7 +126,7 @@ object Api {
         val s = d.atStartOfDay(ZONE).withZoneSameInstant(ZoneOffset.UTC).format(df)
         val e = d.plusDays(1).atStartOfDay(ZONE).minusSeconds(1).withZoneSameInstant(ZoneOffset.UTC).format(df)
         val q = """{ searchEvents (data:{startDate:"$s",endDate:"$e"}) { success,error, data { events { id,startTime,endTime, client { fullName }, appointmentType { name, color } } } }}"""
-        val rid = cookie.substringBefore("=").substringAfterLast("_")
+        val rid = extractRid(cookie)
         val r = http("https://a.telehippo.com/api/r/graphql", JSONObject().put("query", q).toString(), cookie, rid, a.slug)
         val se = JSONObject(r.body).getJSONObject("data").getJSONObject("searchEvents")
         if (!se.optBoolean("success")) error("Schedule request failed: " + se.optString("error"))
@@ -102,7 +141,8 @@ object Api {
             val col = try { Color.parseColor(at?.optString("color") ?: "") } catch (x: Exception) { 0 }
             val n = o.optJSONObject("client")?.optString("fullName")?.takeIf { it.isNotBlank() && it != "null" } ?: ty.ifBlank { "Booked" }
             if (IGNORE.containsMatchIn("$n $ty")) return@mapNotNull null
-            Ev(st.toLocalTime(), en.toLocalTime(), n, if (n == ty) "" else ty, col)
+            val id = o.optString("id", "")
+            Ev(id, st.toLocalTime(), en.toLocalTime(), n, if (n == ty) "" else ty, col)
         }.sortedBy { it.s }
     }
 
