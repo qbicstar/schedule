@@ -84,8 +84,8 @@ object Api {
 
     private fun fetch(d: LocalDate, a: Acct, cookie: String): List<Ev> {
         val df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-        val s = d.atTime(7, 0, 0).format(df)
-        val e = d.plusDays(1).atTime(6, 59, 59).format(df)
+        val s = d.atStartOfDay(ZONE).withZoneSameInstant(ZoneOffset.UTC).format(df)
+        val e = d.plusDays(1).atStartOfDay(ZONE).minusSeconds(1).withZoneSameInstant(ZoneOffset.UTC).format(df)
         val q = """{ searchEvents (data:{startDate:"$s",endDate:"$e"}) { success,error, data { events { id,startTime,endTime, client { fullName }, appointmentType { name, color } } } }}"""
         val rid = cookie.substringBefore("=").substringAfterLast("_")
         val r = http("https://a.telehippo.com/api/r/graphql", JSONObject().put("query", q).toString(), cookie, rid, a.slug)
@@ -93,7 +93,7 @@ object Api {
         if (!se.optBoolean("success")) error("Schedule request failed: " + se.optString("error"))
         val arr = se.getJSONObject("data").getJSONArray("events")
         val tf = DateTimeFormatter.ofPattern("EEE MMM dd yyyy HH:mm:ss 'GMT'Z", Locale.ENGLISH)
-        fun parse(x: String) = OffsetDateTime.parse(x.substringBefore(" ("), tf).withOffsetSameInstant(ZoneOffset.ofHours(-7)).toLocalDateTime()
+        fun parse(x: String) = OffsetDateTime.parse(x.substringBefore(" ("), tf).atZoneSameInstant(ZONE).toLocalDateTime()
         return (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
             val st = parse(o.getString("startTime")); val en = parse(o.getString("endTime"))
             if (st.toLocalDate() != d) return@mapNotNull null
@@ -125,25 +125,66 @@ object Api {
         return Resp(text, ck)
     }
 
+    private class Ipv4SslSocketFactory(private val base: javax.net.ssl.SSLSocketFactory) : javax.net.ssl.SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
+        override fun createSocket(s: java.net.Socket, host: String, port: Int, autoClose: Boolean): java.net.Socket =
+            base.createSocket(s, host, port, autoClose)
+        override fun createSocket(host: String, port: Int): java.net.Socket = connectV4(host, port)
+        override fun createSocket(host: String, port: Int, localHost: java.net.InetAddress, localPort: Int): java.net.Socket =
+            connectV4(host, port)
+        override fun createSocket(host: java.net.InetAddress, port: Int): java.net.Socket =
+            base.createSocket(host, port)
+        override fun createSocket(address: java.net.InetAddress, port: Int, localAddress: java.net.InetAddress, localPort: Int): java.net.Socket =
+            base.createSocket(address, port, localAddress, localPort)
+        override fun createSocket(): java.net.Socket = base.createSocket()
+
+        private fun connectV4(host: String, port: Int): java.net.Socket {
+            val v4 = java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }
+                ?: throw java.net.UnknownHostException("No IPv4 address for $host")
+            val raw = java.net.Socket()
+            raw.connect(java.net.InetSocketAddress(v4, port), 15000)
+            return base.createSocket(raw, host, port, true)
+        }
+    }
+
     private fun connectMail(user: String, pw: String): javax.mail.Store {
-        fun open(host: String): javax.mail.Store {
+        fun open(ipv4Only: Boolean): javax.mail.Store {
             val props = Properties()
-            props.put("mail.imaps.connectiontimeout", "15000")
-            props.put("mail.imaps.timeout", "20000")
+            props["mail.imaps.timeout"] = "20000"
+            props["mail.imaps.ssl.checkserveridentity"] = "true"
+            if (ipv4Only) {
+                props["mail.imaps.ssl.socketFactory"] = Ipv4SslSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+                props["mail.imaps.ssl.socketFactory.fallback"] = "false"
+            } else {
+                props["mail.imaps.connectiontimeout"] = "15000"
+            }
             val store = Session.getInstance(props).getStore("imaps")
-            store.connect(host, user, pw)
+            store.connect("imap.gmail.com", user, pw)
             return store
         }
-        try { return open("imap.gmail.com") } catch (e: javax.mail.AuthenticationFailedException) { throw e } catch (e: Exception) {
-            // Some networks have no working IPv6 route, so retry with Gmail's IPv4 address
-            val v4 = try { java.net.InetAddress.getAllByName("imap.gmail.com").firstOrNull { it is java.net.Inet4Address }?.hostAddress } catch (x: Exception) { null }
-                ?: throw e
-            return open(v4)
+        return try {
+            open(false)
+        } catch (e: javax.mail.AuthenticationFailedException) {
+            throw e
+        } catch (e: Exception) {
+            // Some networks have no working IPv6 route, so retry over IPv4 while keeping TLS SNI for imap.gmail.com
+            try { open(true) } catch (_: Exception) { throw e }
         }
+    }
+
+    private fun isSslError(t: Throwable?): Boolean {
+        var cur = t
+        while (cur != null) {
+            if (cur is javax.net.ssl.SSLException || cur is java.security.cert.CertPathValidatorException) return true
+            cur = cur.cause
+        }
+        return false
     }
 
     private fun waitForCode(user: String, pw: String, t0: Long): String {
         var last: Exception? = null
+        var sslErrors = 0
         repeat(20) {
             Thread.sleep(4000)
             try {
@@ -157,7 +198,12 @@ object Api {
                             .find(text(m).replace(Regex("<[^>]*>"), " ").replace("&nbsp;", " "))?.let { return it.groupValues[1] }
                     }
                 } finally { store.close() }
-            } catch (e: javax.mail.AuthenticationFailedException) { throw e } catch (e: Exception) { last = e }
+            } catch (e: javax.mail.AuthenticationFailedException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                if (isSslError(e) && ++sslErrors >= 2) throw e
+            }
         }
         error("No emailed code arrived" + (last?.let { ". Last error: $it" } ?: ""))
     }
